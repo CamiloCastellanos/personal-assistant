@@ -5,3 +5,4 @@ dist/
 .wrangler/
 data/
 *.log
+Plan.md
