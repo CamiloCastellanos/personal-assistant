@@ -11,7 +11,7 @@ Hecho con Node.js + TypeScript y diseñado para funcionar a **costo \$0**.
 ![Tests](https://img.shields.io/badge/tests-Vitest-6E9F18?logo=vitest&logoColor=white)
 ![Costo](https://img.shields.io/badge/costo-%240-success)
 
-[English](README.en.md) · **Español**
+[English](README.md) · **Español**
 
 </div>
 

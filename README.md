@@ -11,7 +11,7 @@ Built with Node.js + TypeScript and designed to run at **\$0 cost**.
 ![Tests](https://img.shields.io/badge/tests-Vitest-6E9F18?logo=vitest&logoColor=white)
 ![Cost](https://img.shields.io/badge/cost-%240-success)
 
-**English** · [Español](README.md)
+**English** · [Español](README.es.md)
 
 </div>
 
