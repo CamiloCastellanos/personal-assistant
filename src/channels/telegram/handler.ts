@@ -1,5 +1,6 @@
 import type { AppConfig } from '../../config/env.js';
 import type { AssistantOrchestrator } from '../../core/assistant.js';
+import { formatErrorForUser } from '../../core/errors.js';
 import type { TelegramClient, TelegramUpdate } from './api.js';
 
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB safety limit / Límite de seguridad de 10 MB
@@ -37,11 +38,20 @@ export async function handleTelegramUpdate(
       return;
     }
 
-    const resultText = await assistant.handleCallbackDecision(userId, decision, actionId);
-    await telegram.answerCallbackQuery(query.id);
+    try {
+      const resultText = await assistant.handleCallbackDecision(userId, decision, actionId);
+      await telegram.answerCallbackQuery(query.id);
 
-    if (query.message) {
-      await telegram.editMessageText(query.message.chat.id, query.message.message_id, resultText);
+      if (query.message) {
+        await telegram.editMessageText(query.message.chat.id, query.message.message_id, resultText);
+      }
+    } catch (error) {
+      console.error('[telegram] Error handling callback:', error);
+      const userMessage = formatErrorForUser(error);
+      await telegram.answerCallbackQuery(query.id, 'Ocurrió un error.').catch(() => undefined);
+      if (query.message) {
+        await telegram.sendMessage(query.message.chat.id, userMessage).catch(() => undefined);
+      }
     }
     return;
   }
@@ -60,9 +70,11 @@ export async function handleTelegramUpdate(
     return;
   }
 
-  await telegram.sendChatAction(message.chat.id, 'typing');
-
   try {
+    // Typing indicator is best-effort; never fail the turn if Telegram briefly rejects it.
+    // El indicador de escritura es opcional; nunca debe abortar el turno si Telegram falla brevemente.
+    await telegram.sendChatAction(message.chat.id, 'typing').catch(() => undefined);
+
     let audio: { mimeType: string; base64: string } | undefined;
 
     if (message.voice) {
@@ -102,9 +114,6 @@ export async function handleTelegramUpdate(
     await telegram.sendMessage(message.chat.id, reply.text);
   } catch (error) {
     console.error('[telegram] Error handling update:', error);
-    await telegram.sendMessage(
-      message.chat.id,
-      'Tuve un inconveniente temporal procesando tu mensaje. Inténtalo de nuevo en un momento.',
-    );
+    await telegram.sendMessage(message.chat.id, formatErrorForUser(error));
   }
 }

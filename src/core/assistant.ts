@@ -9,6 +9,7 @@ import type {
   StorageProvider,
   UserProfile,
 } from '../storage/types.js';
+import { formatErrorForUser } from './errors.js';
 import { buildSystemPrompt, sanitizeTelegramPlainText } from './prompt.js';
 import {
   addMinutesIso,
@@ -219,8 +220,7 @@ export class AssistantOrchestrator {
         const authUrl = buildGoogleAuthUrl(this.config, user.telegramId);
         return `${error.message}\n\nVuelve a autorizar aquí y luego intenta de nuevo:\n${authUrl}`;
       }
-      const message = error instanceof Error ? error.message : 'Error desconocido';
-      return `No pude completar la acción en Google Calendar: ${message}`;
+      return formatErrorForUser(error);
     }
   }
 

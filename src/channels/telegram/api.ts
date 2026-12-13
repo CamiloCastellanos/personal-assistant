@@ -1,3 +1,5 @@
+import { TelegramMediaError } from '../../core/errors.js';
+
 /**
  * Minimal Telegram Bot API client using standard fetch (compatible with Node.js and Cloudflare Workers).
  * Cliente mínimo de Telegram Bot API usando fetch estándar (compatible con Node.js y Cloudflare Workers).
@@ -120,18 +122,24 @@ export class TelegramClient {
   }
 
   async downloadFileAsBase64(fileId: string): Promise<string> {
-    const fileInfo = await this.call<{ file_path?: string }>('getFile', { file_id: fileId });
-    if (!fileInfo.file_path) {
-      throw new Error('Telegram getFile did not return a file_path.');
-    }
+    try {
+      const fileInfo = await this.call<{ file_path?: string }>('getFile', { file_id: fileId });
+      if (!fileInfo.file_path) {
+        throw new TelegramMediaError('Telegram getFile did not return a file_path.');
+      }
 
-    const res = await fetch(`${this.fileBaseUrl}/${fileInfo.file_path}`);
-    if (!res.ok) {
-      throw new Error(`Telegram file download failed: HTTP ${res.status}`);
-    }
+      const res = await fetch(`${this.fileBaseUrl}/${fileInfo.file_path}`);
+      if (!res.ok) {
+        throw new TelegramMediaError(`Telegram file download failed: HTTP ${res.status}`);
+      }
 
-    const buffer = new Uint8Array(await res.arrayBuffer());
-    return bytesToBase64(buffer);
+      const buffer = new Uint8Array(await res.arrayBuffer());
+      return bytesToBase64(buffer);
+    } catch (error) {
+      if (error instanceof TelegramMediaError) throw error;
+      const detail = error instanceof Error ? error.message : 'Network error';
+      throw new TelegramMediaError(detail);
+    }
   }
 
   async getUpdates(offset?: number, timeoutSec = 30): Promise<TelegramUpdate[]> {

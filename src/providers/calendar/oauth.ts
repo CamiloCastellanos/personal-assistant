@@ -1,13 +1,14 @@
 import type { AppConfig } from '../../config/env.js';
+import { AssistantError, CalendarConnectionError } from '../../core/errors.js';
 import type { OAuthTokenRecord, StorageProvider } from '../../storage/types.js';
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar';
 
-export class CalendarAuthRequiredError extends Error {
+export class CalendarAuthRequiredError extends AssistantError {
   constructor(message = 'Google Calendar authorization required or expired.') {
-    super(message);
+    super('CALENDAR_AUTH_REQUIRED', 'Google Calendar', message, message);
     this.name = 'CalendarAuthRequiredError';
   }
 }
@@ -53,16 +54,27 @@ export async function exchangeGoogleAuthCode(
     grant_type: 'authorization_code',
   });
 
-  const res = await fetch(GOOGLE_TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-  });
+  let res: Response;
+  try {
+    res = await fetch(GOOGLE_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'Network error';
+    throw new CalendarConnectionError('CALENDAR_CONNECTION_ERROR', detail);
+  }
+
+  if (res.status >= 500) {
+    throw new CalendarConnectionError('CALENDAR_CONNECTION_ERROR', `HTTP ${res.status}`);
+  }
 
   const data = (await res.json()) as GoogleTokenResponse;
   if (!res.ok || !data.access_token) {
-    throw new Error(
-      `Google OAuth exchange failed: ${data.error_description ?? data.error ?? res.status}`,
+    throw new CalendarConnectionError(
+      'CALENDAR_API_ERROR',
+      data.error_description ?? data.error ?? `HTTP ${res.status}`,
     );
   }
 
@@ -104,22 +116,33 @@ export async function getValidGoogleAccessToken(
     grant_type: 'refresh_token',
   });
 
-  const res = await fetch(GOOGLE_TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-  });
+  let res: Response;
+  try {
+    res = await fetch(GOOGLE_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'Network error';
+    throw new CalendarConnectionError('CALENDAR_CONNECTION_ERROR', detail);
+  }
+
+  if (res.status >= 500) {
+    throw new CalendarConnectionError('CALENDAR_CONNECTION_ERROR', `HTTP ${res.status}`);
+  }
 
   const data = (await res.json()) as GoogleTokenResponse;
   if (!res.ok || !data.access_token) {
     if (data.error === 'invalid_grant') {
       await storage.deleteOAuthToken(userId, 'google');
       throw new CalendarAuthRequiredError(
-        'El permiso temporal de Google Calendar caducó (modo Testing). Por favor vuelve a autorizar.',
+        'El permiso temporal de Google Calendar caducó. Por favor vuelve a autorizar con /conectar.',
       );
     }
-    throw new Error(
-      `Google OAuth refresh failed: ${data.error_description ?? data.error ?? res.status}`,
+    throw new CalendarConnectionError(
+      'CALENDAR_API_ERROR',
+      data.error_description ?? data.error ?? `HTTP ${res.status}`,
     );
   }
 

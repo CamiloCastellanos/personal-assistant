@@ -1,6 +1,7 @@
 import type { AppConfig } from '../../config/env.js';
+import { CalendarConnectionError } from '../../core/errors.js';
 import type { StorageProvider } from '../../storage/types.js';
-import { getValidGoogleAccessToken } from './oauth.js';
+import { CalendarAuthRequiredError, getValidGoogleAccessToken } from './oauth.js';
 import type {
   CalendarEvent,
   CalendarProvider,
@@ -111,24 +112,45 @@ export class GoogleCalendarProvider implements CalendarProvider {
     userId: string,
     pathSuffix: string,
     init: RequestInit = {},
+    allowNotFound = false,
   ): Promise<T> {
     const token = await getValidGoogleAccessToken(this.config, this.storage, userId);
-    const res = await fetch(`${CALENDAR_API_BASE}${pathSuffix}`, {
-      ...init,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        ...(init.headers ?? {}),
-      },
-    });
 
-    if (res.status === 204) {
+    let res: Response;
+    try {
+      res = await fetch(`${CALENDAR_API_BASE}${pathSuffix}`, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          ...(init.headers ?? {}),
+        },
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Network error';
+      throw new CalendarConnectionError('CALENDAR_CONNECTION_ERROR', detail);
+    }
+
+    if (res.status === 204 || (allowNotFound && res.status === 404)) {
       return undefined as T;
+    }
+
+    if (res.status === 401) {
+      throw new CalendarAuthRequiredError(
+        'La sesión de Google Calendar expiró o fue revocada. Vuelve a conectar con /conectar.',
+      );
+    }
+
+    if (res.status >= 500) {
+      throw new CalendarConnectionError('CALENDAR_CONNECTION_ERROR', `HTTP ${res.status}`);
     }
 
     const data = (await res.json()) as T & { error?: { message?: string } };
     if (!res.ok) {
-      throw new Error(`Google Calendar API error: ${data.error?.message ?? `HTTP ${res.status}`}`);
+      throw new CalendarConnectionError(
+        'CALENDAR_API_ERROR',
+        data.error?.message ?? `HTTP ${res.status}`,
+      );
     }
     return data;
   }
@@ -154,16 +176,13 @@ export class GoogleCalendarProvider implements CalendarProvider {
   }
 
   async getEvent(userId: string, eventId: string): Promise<CalendarEvent | null> {
-    const token = await getValidGoogleAccessToken(this.config, this.storage, userId);
-    const res = await fetch(`${CALENDAR_API_BASE}/${encodeURIComponent(eventId)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.status === 404) return null;
-    const data = (await res.json()) as GoogleEventPayload & { error?: { message?: string } };
-    if (!res.ok) {
-      throw new Error(`Google Calendar API error: ${data.error?.message ?? `HTTP ${res.status}`}`);
-    }
-    return mapGoogleEvent(data);
+    const data = await this.request<GoogleEventPayload | undefined>(
+      userId,
+      `/${encodeURIComponent(eventId)}`,
+      {},
+      true,
+    );
+    return data ? mapGoogleEvent(data) : null;
   }
 
   async createEvent(userId: string, input: CreateEventInput): Promise<CalendarEvent> {

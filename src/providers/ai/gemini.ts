@@ -1,3 +1,4 @@
+import { AIProviderError, AIQuotaExceededError } from '../../core/errors.js';
 import type {
   AIMessage,
   AIProvider,
@@ -171,19 +172,59 @@ export class GeminiProvider implements AIProvider {
       ];
     }
 
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': this.apiKey,
-      },
-      body: JSON.stringify(body),
-    });
+    let res: Response;
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': this.apiKey,
+        },
+        body: JSON.stringify(body),
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Network error';
+      throw new AIProviderError('AI_CONNECTION_ERROR', this.name, detail);
+    }
 
-    const data = (await res.json()) as GeminiGenerateContentResponse;
+    let data: GeminiGenerateContentResponse;
+    try {
+      data = (await res.json()) as GeminiGenerateContentResponse;
+    } catch {
+      if (!res.ok) {
+        if (res.status === 429) {
+          throw new AIQuotaExceededError(this.name, `HTTP ${res.status}`);
+        }
+        if (res.status === 401 || res.status === 403) {
+          throw new AIProviderError('AI_AUTH_ERROR', this.name, `HTTP ${res.status}`);
+        }
+        if (res.status >= 500) {
+          throw new AIProviderError('AI_CONNECTION_ERROR', this.name, `HTTP ${res.status}`);
+        }
+      }
+      throw new AIProviderError('AI_RESPONSE_ERROR', this.name, `HTTP ${res.status}`);
+    }
+
     if (!res.ok || data.error) {
       const message = data.error?.message ?? `HTTP ${res.status}`;
-      throw new Error(`Gemini API error: ${message}`);
+      const status = data.error?.status ?? '';
+
+      // Detect exhausted quota / rate limit vs auth vs transient server outage.
+      // Detecta cuota agotada / límite de tasa frente a errores de autenticación o caída temporal.
+      if (
+        res.status === 429 ||
+        status === 'RESOURCE_EXHAUSTED' ||
+        /quota|rate.?limit|resource_exhausted|exceeded/i.test(message)
+      ) {
+        throw new AIQuotaExceededError(this.name, message);
+      }
+      if (res.status === 401 || res.status === 403 || /api key|permission_denied/i.test(message)) {
+        throw new AIProviderError('AI_AUTH_ERROR', this.name, message);
+      }
+      if (res.status >= 500) {
+        throw new AIProviderError('AI_CONNECTION_ERROR', this.name, message);
+      }
+      throw new AIProviderError('AI_RESPONSE_ERROR', this.name, message);
     }
 
     const parts = data.candidates?.[0]?.content?.parts ?? [];
