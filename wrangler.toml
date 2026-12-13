@@ -1,0 +1,16 @@
+name = "asistente-camilo-cp"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+[vars]
+AI_PROVIDER = "gemini"
+GEMINI_MODEL = "gemini-3.5-flash"
+DEFAULT_TIMEZONE = "America/Bogota"
+DEFAULT_EVENT_DURATION_MIN = "30"
+DEFAULT_WORK_START = "08:00"
+DEFAULT_WORK_END = "18:00"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "asistente-personal-db"
+database_id = ""
